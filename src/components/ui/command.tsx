@@ -12,7 +12,8 @@ export function Command({
   return (
     <CommandPrimitive
       data-slot="command"
-      className={cn("flex flex-col gap-2 text-ink", className)}
+      // min-h-0: in a panel short of room (popover.tsx) the list shrinks instead of overflowing.
+      className={cn("flex min-h-0 flex-col gap-2 text-ink", className)}
       {...props}
     />
   );
@@ -43,7 +44,10 @@ export function CommandList({
   return (
     <CommandPrimitive.List
       data-slot="command-list"
-      className={cn("max-h-64 overflow-y-auto overscroll-contain", className)}
+      className={cn(
+        "max-h-64 min-h-0 overflow-y-auto overscroll-contain",
+        className,
+      )}
       {...props}
     />
   );
