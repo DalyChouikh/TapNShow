@@ -27,6 +27,8 @@ jobs:
       - name: Dump production
         env:
           DB_URL: ${{ secrets.SUPABASE_PROD_DB_URL }}
+          SUPABASE_PROD_URL: ${{ vars.SUPABASE_PROD_URL }}
+          SUPABASE_PROD_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PROD_PUBLISHABLE_KEY }}
         run: |
           # GitHub masks the secret as stored; also mask the password itself (URL-decoded), in case
           # a tool's error message prints it in that form.
@@ -39,15 +41,32 @@ jobs:
           supabase db dump --db-url "$DB_URL" -f dump/history_schema.sql --schema supabase_migrations
           supabase db dump --db-url "$DB_URL" -f dump/history_data.sql --use-copy --data-only --schema supabase_migrations
           psql "$DB_URL" -At -v ON_ERROR_STOP=1 -f scripts/backup-auth-triggers.sql > dump/auth-triggers.sql
+          # Supabase upgrades production's Auth on its own schedule, and each upgrade adds columns
+          # to its auth tables that data.sql then carries (#433). Read after the dump: if Auth is
+          # upgraded meanwhile, the local stack gets the newer version, whose tables hold the old rows.
+          bun scripts/auth-version.ts "$SUPABASE_PROD_URL" "$SUPABASE_PROD_PUBLISHABLE_KEY" > dump/auth-version.txt
       - name: Restore into a throwaway stack and compare
         run: |
+          D="$GITHUB_WORKSPACE/dump"
           mkdir -p "$RUNNER_TEMP/restore" && cd "$RUNNER_TEMP/restore"
           supabase init --force >/dev/null
+          # The dump's Auth version, where `supabase link` would put it: the CLI starts that Auth
+          # image instead of the one it ships with.
+          mkdir -p supabase/.temp
+          cp "$D/auth-version.txt" supabase/.temp/gotrue-version
           supabase start -x studio,edge-runtime,logflare,vector,imgproxy,realtime,storage-api,supavisor,mailpit
+          STATUS=$(supabase status -o json)
+          # A CLI that stops reading the file would fail below with a column error; say why here.
+          LOCAL_API=$(jq -r .API_URL <<<"$STATUS")
+          LOCAL_KEY=$(jq -r .PUBLISHABLE_KEY <<<"$STATUS")
+          LOCAL_AUTH=$(bun "$GITHUB_WORKSPACE/scripts/auth-version.ts" "$LOCAL_API" "$LOCAL_KEY")
+          if [ "$LOCAL_AUTH" != "$(cat "$D/auth-version.txt")" ]; then
+            echo "::error::The throwaway stack runs Auth $LOCAL_AUTH; the backup needs $(cat "$D/auth-version.txt")."
+            exit 1
+          fi
           # As the local superuser: roles.sql carries Supabase's own GRANT SET ON PARAMETER lines,
           # which postgres may not run (checked with a local rehearsal, 2026-10-15).
-          LOCAL=$(supabase status -o json | jq -r .DB_URL | sed 's#//postgres:#//supabase_admin:#')
-          D="$GITHUB_WORKSPACE/dump"
+          LOCAL=$(jq -r .DB_URL <<<"$STATUS" | sed 's#//postgres:#//supabase_admin:#')
           # Terse errors without context: a failed COPY must not print members' rows into this
           # public repository's run log.
           psql "$LOCAL" --single-transaction -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v SHOW_CONTEXT=never \
@@ -62,7 +81,7 @@ jobs:
           bun scripts/compare-counts.ts dump/counts.txt dump/restored.txt
       - name: Encrypt
         run: |
-          tar -czf - -C dump roles.sql schema.sql data.sql history_schema.sql history_data.sql auth-triggers.sql counts.txt \
+          tar -czf - -C dump roles.sql schema.sql data.sql history_schema.sql history_data.sql auth-triggers.sql auth-version.txt counts.txt \
             | age -R .github/backup-recipient.txt > backup.tar.gz.age
           rm -rf dump
       - uses: actions/upload-artifact@v7
