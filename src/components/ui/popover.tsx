@@ -19,6 +19,10 @@ export function PopoverTrigger(
 /**
  * Neobrutalist floating panel: outline, card radius, hard shadow; pops in unless reduced motion.
  * Keeps a 16 px gap from the screen edges when it has to shift to fit (phones).
+ * Never taller than the room Radix measures on its side (#435): Radix flips and shifts sideways
+ * but doesn't move a panel up or down, so on a 320 x 568 phone a tall one ran off the top. A
+ * `Command` list shrinks to fit and keeps its own scroll; content that can't shrink (the calendar)
+ * scrolls inside the panel.
  */
 export function PopoverContent({
   className,
@@ -35,7 +39,7 @@ export function PopoverContent({
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
-          "z-50 w-72 origin-(--radix-popover-content-transform-origin) rounded-card border-[length:var(--tn-border-width)] border-outline bg-surface p-2 text-ink shadow-brutal outline-hidden data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 motion-reduce:animate-none",
+          "z-50 flex max-h-(--radix-popover-content-available-height) w-72 origin-(--radix-popover-content-transform-origin) flex-col overflow-x-hidden overflow-y-auto overscroll-contain rounded-card border-[length:var(--tn-border-width)] border-outline bg-surface p-2 text-ink shadow-brutal outline-hidden data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 motion-reduce:animate-none",
           className,
         )}
         {...props}
