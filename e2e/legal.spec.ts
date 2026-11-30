@@ -46,7 +46,16 @@ test("the sign-in page states the agreement and the age", async ({ page }) => {
   ).toHaveAttribute("href", "/privacy");
 });
 
-test("a token page carries the legal line", async ({ page }) => {
-  await page.goto("/u/not-a-real-token");
-  await expect(page.getByText(/Sent with TapNShow/)).toBeVisible();
+test.describe("a token page", () => {
+  // The made-up token answers 404 on purpose. The footer shows about 10 ms before that answer, so
+  // without this the test failed whenever the 404 landed before it ended (#437: 4 in 20 runs).
+  test.use({
+    allowConsole:
+      /status of 404 \(Not Found\) <http:\/\/localhost:\d+\/api\/r\/not-a-real-token>/,
+  });
+
+  test("carries the legal line", async ({ page }) => {
+    await page.goto("/u/not-a-real-token");
+    await expect(page.getByText(/Sent with TapNShow/)).toBeVisible();
+  });
 });
